@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 try:
-    from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl
+    from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths
     from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, qGray
     from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QMenuBar, QTabWidget,
                                 QFileDialog, QApplication)
@@ -14,7 +14,7 @@ try:
         from PyQt6.QtGui import QClipboard, QDragEnterEvent, QDropEvent, QResizeEvent
         from PyQt6.QtWidgets import QMenu
 except(ImportError):
-    from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl
+    from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths
     from PyQt5.QtGui import QImage, QImageReader, qGray
     from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QMenuBar, QTabWidget,
                                 QAction, QActionGroup, QFileDialog, QApplication)
@@ -29,6 +29,9 @@ from reference_view_widget import ReferenceViewWidget, FitSetting, ScaleSetting
 from plugin_settings import PluginSettings, checkSettingAction
 
 from enum import IntEnum
+import json
+import os
+import uuid
 
 PLUGIN_CONFIG = "plugin/ReferenceTabsDocker" # constant string for kritarc config group
 
@@ -68,6 +71,10 @@ class ReferenceTabsWidget(QWidget):
         super().__init__()
 
         self.settings = PluginSettings(PLUGIN_CONFIG)
+        self._restoringSavedTabs = False
+        self._savedActiveTabIndex = 0
+        self._referenceStore = self._getReferenceStorePath()
+        self._referenceManifest = os.path.join(self._referenceStore, "references.json")
 
         self.setAcceptDrops(True)
 
@@ -187,6 +194,7 @@ class ReferenceTabsWidget(QWidget):
         self.tabWidget.setDocumentMode(True)
         self.tabWidget.currentChanged.connect(self.checkCorrectFitSetting)
         self.tabWidget.currentChanged.connect(self.checkCorrectScaleSetting)
+        self.tabWidget.currentChanged.connect(self._saveTabs)
         self.tabWidget.setTabBarAutoHide(tabsAutoHideAction.isChecked())
 
         self.changeIcons()
@@ -194,6 +202,99 @@ class ReferenceTabsWidget(QWidget):
         layout.addWidget(self.tabWidget)
 
         self.filter: str = generateFiletypeFilter()
+        self.restoreSavedTabs()
+
+    def _getReferenceStorePath(self) -> str:
+        try:
+            appDataLocation = QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.AppDataLocation)
+        except AttributeError:
+            appDataLocation = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
+        path = os.path.join(appDataLocation, "reference-tabs")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def _readSavedTabs(self) -> list:
+        try:
+            with open(self._referenceManifest, "r", encoding="utf-8") as manifest:
+                savedState = json.load(manifest)
+            if isinstance(savedState, dict):
+                self._savedActiveTabIndex = savedState.get("current", 0)
+                tabs = savedState.get("tabs", [])
+            else:
+                tabs = savedState
+            return tabs if isinstance(tabs, list) else []
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def _saveTabs(self):
+        if self._restoringSavedTabs:
+            return
+        tabs = []
+        for tabIdx in range(self.tabWidget.count()):
+            tab = self.tabWidget.widget(tabIdx)
+            tabs.append({
+                "image": getattr(tab, "_savedImageName", None),
+                "source": getattr(tab, "_sourcePath", ""),
+                "label": self.tabWidget.tabText(tabIdx),
+            })
+        temporaryManifest = self._referenceManifest + ".tmp"
+        try:
+            savedState = {
+                "current": self.tabWidget.currentIndex(),
+                "tabs": tabs,
+            }
+            with open(temporaryManifest, "w", encoding="utf-8") as manifest:
+                json.dump(savedState, manifest, ensure_ascii=False, indent=2)
+            os.replace(temporaryManifest, self._referenceManifest)
+        except OSError:
+            try:
+                os.remove(temporaryManifest)
+            except OSError:
+                pass
+
+    def _storeTabImage(self, tab, image: QImage):
+        oldImageName = getattr(tab, "_savedImageName", None)
+        imageName = uuid.uuid4().hex + ".png"
+        imagePath = os.path.join(self._referenceStore, imageName)
+        if not image.save(imagePath, "PNG"):
+            return
+        tab._savedImageName = imageName
+        if oldImageName and oldImageName != imageName:
+            try:
+                os.remove(os.path.join(self._referenceStore, oldImageName))
+            except OSError:
+                pass
+
+    def restoreSavedTabs(self):
+        savedTabs = self._readSavedTabs()
+        self._restoringSavedTabs = True
+        try:
+            for savedTab in savedTabs:
+                self.addTab()
+                tabIdx = self.tabWidget.count() - 1
+                tab = self.tabWidget.widget(tabIdx)
+                imageName = savedTab.get("image")
+                imagePath = os.path.join(self._referenceStore, imageName) if imageName else ""
+                if imageName and os.path.isfile(imagePath):
+                    reader = QImageReader(imagePath)
+                    reader.setAutoTransform(True)
+                    image = reader.read()
+                    if not image.isNull():
+                        tab.setImage(image)
+                        tab._savedImageName = imageName
+                        tab.setFit(True)
+                sourcePath = savedTab.get("source", "")
+                label = savedTab.get("label", "Empty")
+                tab._sourcePath = sourcePath
+                self.tabWidget.setTabText(tabIdx, label)
+                self.tabWidget.setTabToolTip(tabIdx, sourcePath)
+        finally:
+            self._restoringSavedTabs = False
+        if self.tabWidget.count():
+            activeTabIndex = max(0, min(self._savedActiveTabIndex, self.tabWidget.count() - 1))
+            self.tabWidget.setCurrentIndex(activeTabIndex)
+        self._saveTabs()
 
     def changeEvent(self, event: QEvent):
         if event.type() == QEvent.Type.PaletteChange:
@@ -277,14 +378,20 @@ class ReferenceTabsWidget(QWidget):
         tab: QWidget = self.tabWidget.widget(tabIdx)
         tab.setImage(image)
         tab.setFit(True)
-
+        tab._sourcePath = filePath
+        self._storeTabImage(tab, image)
         self.setTabLabels(tabIdx, filePath)
+        self._saveTabs()
 
     def setTabLabels(self, tabIdx, filePath):
         # Label the tab with the filename (sans path),
         # and tooltip with full path
         self.tabWidget.setTabText(tabIdx, QFileInfo(filePath).fileName())
         self.tabWidget.setTabToolTip(tabIdx, filePath)
+        tab = self.tabWidget.widget(tabIdx)
+        if tab:
+            tab._sourcePath = filePath
+        self._saveTabs()
 
     def setCurrentFolder(self, folder):
         self.currentFolder = folder
@@ -292,6 +399,8 @@ class ReferenceTabsWidget(QWidget):
 
     def addTab(self):
         tab = ReferenceViewWidget(self.tabWidget)
+        tab._savedImageName = None
+        tab._sourcePath = ""
         self.tabWidget.addTab(tab, "Empty")
         for action in self.fitSettingGroup.actions():
             if action.isChecked():
@@ -300,6 +409,7 @@ class ReferenceTabsWidget(QWidget):
             if action.isChecked():
                 tab.setScaleSetting(action.data())
         tab.setToolbarVis(self.toggleToolbarAction.isChecked())
+        self._saveTabs()
 
     def closeTab(self):
         idx: int = self.tabWidget.currentIndex()
@@ -308,8 +418,15 @@ class ReferenceTabsWidget(QWidget):
     def closeRequestedTab(self, idx):
         tab: QWidget = self.tabWidget.widget(idx)
         if tab:
+            imageName = getattr(tab, "_savedImageName", None)
             self.tabWidget.removeTab(idx)
             tab.close()
+            if imageName:
+                try:
+                    os.remove(os.path.join(self._referenceStore, imageName))
+                except OSError:
+                    pass
+            self._saveTabs()
 
     def closeAllTabs(self):
        while True:

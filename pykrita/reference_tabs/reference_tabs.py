@@ -30,7 +30,7 @@ class ReferenceTabsDocker(DockWidget):
         # Python Canvas wrapper. Polling the public state keeps the dock in
         # sync regardless of which action or shortcut changed it.
         self.mirrorSyncTimer = QTimer(self)
-        self.mirrorSyncTimer.setInterval(150)
+        self.mirrorSyncTimer.setInterval(5)
         self.mirrorSyncTimer.timeout.connect(self.syncActiveCanvasMirror)
         self.mirrorSyncTimer.start()
 
