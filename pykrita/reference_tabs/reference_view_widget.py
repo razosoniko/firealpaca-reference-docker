@@ -37,6 +37,7 @@ from enum import IntEnum
 MAX_ZOOM = 800
 MIN_ZOOM = 10
 ZOOM_STEP = 10
+WHEEL_ZOOM_FACTOR = 1.4
 
 IS_KRITA = False
 try:
@@ -78,6 +79,22 @@ class ImageView(QGraphicsView):
         self.parent().mouseMoveEvent(event)
     def mouseReleaseEvent(self, event):
         self.parent().mouseReleaseEvent(event)
+    def wheelEvent(self, event):
+        # Remember the scene point under the cursor, then move the scrollbars
+        # after zooming so that exact point stays under the cursor.
+        if hasattr(event, "position"):
+            cursorPos = event.position().toPoint()
+        else:
+            cursorPos = event.pos()
+        scenePos = self.mapToScene(cursorPos)
+        self.parent().wheelEvent(event)
+
+        pointAfterZoom = self.mapFromScene(scenePos)
+        offset = pointAfterZoom - cursorPos
+        self.horizontalScrollBar().setValue(
+            self.horizontalScrollBar().value() + offset.x())
+        self.verticalScrollBar().setValue(
+            self.verticalScrollBar().value() + offset.y())
 
     def getColorAt(self, pos: QPoint):
         paintDevice = QImage(self.size(), QImage.Format.Format_ARGB32)
@@ -298,6 +315,21 @@ class ReferenceViewWidget(QWidget):
         if (self.isSamplingColor):
             self.colorSamplerButton.setChecked(False)
             self.selectColor(self.getColorAt(event.pos()))
+
+    def wheelEvent(self, event):
+        # The event is delivered by this tab's view, so each tab keeps its own
+        # zoom value. Positive wheel movement zooms in; negative zooms out.
+        delta = event.angleDelta().y()
+        if delta:
+            currentZoom = self.zoomSpinBox.value()
+            zoomFactor = WHEEL_ZOOM_FACTOR ** (delta / 120)
+            newZoom = int(round(currentZoom * zoomFactor))
+            if newZoom == currentZoom:
+                newZoom += 1 if delta > 0 else -1
+            self.setZoom(newZoom)
+            event.accept()
+        else:
+            event.ignore()
 
     def needsMousePos(self) -> bool:
         return self.zoomMode or self.panMode or self.rotateMode
