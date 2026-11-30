@@ -75,6 +75,8 @@ class ImageView(QGraphicsView):
     # Just here to give the input events to the correct place
     def keyReleaseEvent(self, event):
         self.parent().keyReleaseEvent(event)
+    def mousePressEvent(self, event):
+        self.parent().mousePressEvent(event)
     def mouseMoveEvent(self, event):
         self.parent().mouseMoveEvent(event)
     def mouseReleaseEvent(self, event):
@@ -121,6 +123,7 @@ class ReferenceViewWidget(QWidget):
         self.zoomMode: bool = False
         self.panMode: bool = False
         self.rotateMode: bool = False
+        self.dragPanMode: bool = False
         self.prevMousePos: QPoint | None = None
         self.fitSetting: int = FitSetting.FitPage
         self.scalingMode: int = 1
@@ -266,6 +269,11 @@ class ReferenceViewWidget(QWidget):
         # Inverted: Mouse up/left moves scrollbar to the bottom/right
         hBar.setValue(hBar.value() - int(deltaX / viewSize.width() * hBar.maximum()))
         vBar.setValue(vBar.value() - int(deltaY / viewSize.height() * vBar.maximum()))
+    def dragPanBy(self, deltaX: int, deltaY: int):
+        hBar: QScrollBar = self.view.horizontalScrollBar()
+        vBar: QScrollBar = self.view.verticalScrollBar()
+        hBar.setValue(hBar.value() - deltaX)
+        vBar.setValue(vBar.value() - deltaY)
     def rotateBy(self, deltaX: int, deltaY: int):
         currentRotation: float = self.rotation()
         # From 90 to 270, increasing = left instead of right
@@ -296,8 +304,25 @@ class ReferenceViewWidget(QWidget):
 
         return QWidget.keyReleaseEvent(self, event)
 
+    def mousePressEvent(self, event: QMouseEvent):
+        if (event.button() == Qt.MouseButton.LeftButton
+                and not self.isSamplingColor
+                and not self.imageItem.pixmap().isNull()):
+            self.dragPanMode = True
+            self.prevMousePos = event.pos()
+            self.view.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        QWidget.mousePressEvent(self, event)
+
     def mouseMoveEvent(self, event: QMouseEvent):
-        if self.needsMousePos():
+        if self.dragPanMode:
+            if self.prevMousePos is not None:
+                deltaMousePosX: int = event.pos().x() - self.prevMousePos.x()
+                deltaMousePosY: int = event.pos().y() - self.prevMousePos.y()
+                self.dragPanBy(deltaMousePosX, deltaMousePosY)
+            self.prevMousePos = event.pos()
+        elif self.needsMousePos():
             if self.prevMousePos is not None:
                 deltaMousePosX: int = event.pos().x() - self.prevMousePos.x()
                 deltaMousePosY: int = event.pos().y() - self.prevMousePos.y()
@@ -315,6 +340,10 @@ class ReferenceViewWidget(QWidget):
         if (self.isSamplingColor):
             self.colorSamplerButton.setChecked(False)
             self.selectColor(self.getColorAt(event.pos()))
+        if event.button() == Qt.MouseButton.LeftButton and self.dragPanMode:
+            self.dragPanMode = False
+            self.prevMousePos = None
+            self.view.viewport().unsetCursor()
 
     def wheelEvent(self, event):
         # The event is delivered by this tab's view, so each tab keeps its own

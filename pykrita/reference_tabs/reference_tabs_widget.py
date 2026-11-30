@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 try:
-    from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths
+    from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
     from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, qGray
     from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QMenuBar, QTabWidget,
                                 QFileDialog, QApplication)
@@ -14,7 +14,7 @@ try:
         from PyQt6.QtGui import QClipboard, QDragEnterEvent, QDropEvent, QResizeEvent
         from PyQt6.QtWidgets import QMenu
 except(ImportError):
-    from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths
+    from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
     from PyQt5.QtGui import QImage, QImageReader, qGray
     from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QMenuBar, QTabWidget,
                                 QAction, QActionGroup, QFileDialog, QApplication)
@@ -189,6 +189,7 @@ class ReferenceTabsWidget(QWidget):
         # Tab bar
         self.tabWidget = QTabWidget(self)
         self.tabWidget.setTabsClosable(True)
+        self.tabWidget.tabBar().installEventFilter(self)
         self.tabWidget.tabCloseRequested.connect(self.closeRequestedTab)
         self.tabWidget.setMovable(True)
         self.tabWidget.setDocumentMode(True)
@@ -299,6 +300,17 @@ class ReferenceTabsWidget(QWidget):
     def changeEvent(self, event: QEvent):
         if event.type() == QEvent.Type.PaletteChange:
             self.changeIcons()
+
+    def eventFilter(self, watched, event):
+        if (watched is self.tabWidget.tabBar()
+                and event.type() == QEvent.Type.MouseButtonPress
+                and event.button() == Qt.MouseButton.MiddleButton):
+            tabIdx = watched.tabAt(event.pos())
+            if tabIdx >= 0:
+                self.closeRequestedTab(tabIdx)
+                event.accept()
+                return True
+        return QWidget.eventFilter(self, watched, event)
 
     def setCanvasMirror(self, mirrorX: bool, mirrorY: bool):
         # Keep every reference tab in step, including tabs that are not active.
