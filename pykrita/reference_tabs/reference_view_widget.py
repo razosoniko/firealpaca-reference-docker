@@ -138,8 +138,8 @@ class ReferenceViewWidget(QWidget):
         # - image
         # Custom class for a hacky way to make sure input events are sent to the right place
         self.view = ImageView(self) #QGraphicsView()
-        self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-        self.view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         # Disabling interactive mode prevents it from taking the drop events
         self.view.setInteractive(False)
         self.scene = QGraphicsScene()
@@ -158,7 +158,7 @@ class ReferenceViewWidget(QWidget):
         self.zoomSpinBox.setSuffix("%")
         self.zoomSpinBox.setValue(99) # workaround to make sure 100% mode gets initialized properly
         self.zoomSpinBox.setToolTip("Zoom")
-        self.zoomSpinBox.valueChanged.connect(self.reloadTransforms)
+        self.zoomSpinBox.valueChanged.connect(self.reloadTransformsAfterZoom)
 
         # - page fit status
         self.fitButton = QToolButton()
@@ -180,7 +180,7 @@ class ReferenceViewWidget(QWidget):
         self.hMirrorButton.setToolTip("Horizontal mirroring")
         self.hMirrorButton.setCheckable(True)
         self.hMirrorButton.setChecked(False)
-        self.hMirrorButton.toggled.connect(self.reloadTransforms)
+        self.hMirrorButton.toggled.connect(self.reloadTransformsPreservingFit)
 
         # - vmirrored status
         self.vMirrorButton = QToolButton()
@@ -191,13 +191,13 @@ class ReferenceViewWidget(QWidget):
         self.vMirrorButton.setToolTip("Vertical mirroring")
         self.vMirrorButton.setCheckable(True)
         self.vMirrorButton.setChecked(False)
-        self.vMirrorButton.toggled.connect(self.reloadTransforms)
+        self.vMirrorButton.toggled.connect(self.reloadTransformsPreservingFit)
 
         # - rotate status
         if useAngleSelector:
             self.rotateSelector = AngleSelector()
             self.rotateSelector.setFlipOptionsMode("ContextMenu")
-            self.rotateSelector.angleChanged.connect(self.reloadTransforms)
+            self.rotateSelector.angleChanged.connect(self.reloadTransformsPreservingFit)
         else:
             self.rotateSpinBox = QSpinBox()
             self.rotateSpinBox.setRange(0,360)
@@ -358,7 +358,7 @@ class ReferenceViewWidget(QWidget):
     def needsMousePos(self) -> bool:
         return self.zoomMode or self.panMode or self.rotateMode
 
-    def reloadTransforms(self):
+    def reloadTransforms(self, preserveFit: bool = False):
         self.view.resetTransform()
         scale: float = self.zoomSpinBox.value() / 100
         mirrorX = self.hMirrorButton.isChecked() ^ self.canvasMirrorX
@@ -368,8 +368,14 @@ class ReferenceViewWidget(QWidget):
         self.view.rotate(self.rotation())
         self.view.scale(scaleX, scaleY)
 
-        # we don't know if it's fitting the window, unless...
-        self.setFit(False)
+        if not preserveFit:
+            self.setFit(False)
+
+    def reloadTransformsAfterZoom(self, *_args):
+        self.reloadTransforms()
+
+    def reloadTransformsPreservingFit(self, *_args):
+        self.reloadTransforms(preserveFit=True)
 
     def setCanvasMirror(self, mirrorX: bool, mirrorY: bool):
         """Apply Krita's canvas mirror state in addition to local controls."""
@@ -379,7 +385,7 @@ class ReferenceViewWidget(QWidget):
             return
         self.canvasMirrorX = mirrorX
         self.canvasMirrorY = mirrorY
-        self.reloadTransforms()
+        self.reloadTransforms(preserveFit=True)
 
     def enactFit(self):
         if self.fitButton.isChecked():
@@ -391,11 +397,9 @@ class ReferenceViewWidget(QWidget):
                 self.setFit(True)
 
     def enactRotation(self):
-        # Don't try to fit to view while rotating, it just
-        # causes a lot of annoying resizes.
-        # The user can manually turn it back on when they're done, if they want.
-        self.setFit(False)
-        self.reloadTransforms()
+        # Keep Fit enabled so later docker resizes continue to fit the image.
+        # Avoid recalculating zoom during every drag of the angle selector.
+        self.reloadTransforms(preserveFit=True)
 
     def setFitSetting(self, setting: int):
         self.fitSetting = setting

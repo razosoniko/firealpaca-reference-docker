@@ -320,6 +320,7 @@ class ReferenceTabsWidget(QWidget):
             self.rotationSelector.setFlipOptionsMode("ContextMenu")
             self.rotationSelector.angleChanged.connect(self.setCurrentRotation)
             rotationWidget = self.rotationSelector.widget()
+            rotationWidget.setFixedWidth(110)
         else:
             self.rotationSelector = QSpinBox(self.toolbar)
             self.rotationSelector.setRange(0, 359)
@@ -329,6 +330,7 @@ class ReferenceTabsWidget(QWidget):
             self.rotationSelector.setToolTip("Rotation")
             self.rotationSelector.valueChanged.connect(self.setCurrentRotation)
             rotationWidget = self.rotationSelector
+            rotationWidget.setFixedWidth(65)
         self.toolbarLayout.addWidget(rotationWidget)
         self.imageToolbarWidgets.append(rotationWidget)
 
@@ -418,6 +420,7 @@ class ReferenceTabsWidget(QWidget):
         tab = self.currentReference()
         if tab is not None:
             tab.setFit(True)
+            tab.enactFit()
 
     def setCurrentColorSampling(self, enabled):
         tab = self.currentReference()
