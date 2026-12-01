@@ -5,8 +5,8 @@
 try:
     from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
     from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, qGray
-    from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QMenuBar, QTabWidget,
-                                QFileDialog, QApplication)
+    from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
+                                QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame)
     # typedefs
     #from typing import TYPE_CHECKING
     if True:#TYPE_CHECKING or IS_KRITA: # why in Krita??
@@ -16,8 +16,8 @@ try:
 except(ImportError):
     from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
     from PyQt5.QtGui import QImage, QImageReader, qGray
-    from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QMenuBar, QTabWidget,
-                                QAction, QActionGroup, QFileDialog, QApplication)
+    from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
+                                QAction, QActionGroup, QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame)
     # typedefs
     #from typing import TYPE_CHECKING
     if True:#TYPE_CHECKING or IS_KRITA: # why in Krita??
@@ -26,12 +26,17 @@ except(ImportError):
         from PyQt5.QtWidgets import QMenu
 
 from reference_view_widget import ReferenceViewWidget, FitSetting, ScaleSetting
+import reference_view_widget as reference_view_module
 from plugin_settings import PluginSettings, checkSettingAction
 
 from enum import IntEnum
 import json
 import os
 import uuid
+try:
+    from krita import Krita
+except ImportError:
+    Krita = None
 
 PLUGIN_CONFIG = "plugin/ReferenceTabsDocker" # constant string for kritarc config group
 
@@ -81,10 +86,8 @@ class ReferenceTabsWidget(QWidget):
         layout = QVBoxLayout()
         self.setLayout(layout)
 
-        menubar = QMenuBar()
-
         # - File menu
-        fileMenu: QMenu = menubar.addMenu("File")
+        fileMenu: QMenu = QMenu("File", self)
         fileMenu.addAction("Open", self.openImage)
         fileMenu.addAction("Load", self.loadImage)
         fileMenu.addAction("Add Tab", self.addTab)
@@ -100,7 +103,7 @@ class ReferenceTabsWidget(QWidget):
         closeMenu.addAction("Close Tabs to the Right", self.closeTabsRight)
 
         # - Image Setting menu
-        settingsMenu: QMenu = menubar.addMenu("Image Settings")
+        settingsMenu: QMenu = QMenu("Image Settings", self)
 
         zoomSettingsMenu: QMenu = settingsMenu.addMenu("Zoom Setting")
         self.fitSettingGroup = QActionGroup(self)
@@ -138,12 +141,14 @@ class ReferenceTabsWidget(QWidget):
 
 
         # - UI Setting menu
-        settingsMenu2: QMenu = menubar.addMenu("UI Settings")
+        settingsMenu2: QMenu = QMenu("UI Settings", self)
 
         self.toggleToolbarAction: QAction = settingsMenu2.addAction("Show Toolbar")
         self.toggleToolbarAction.setCheckable(True)
         self.toggleToolbarAction.triggered.connect(self.setToolbarVis)
-        self.toggleToolbarAction.setChecked(self.settings.load("showToolbar", True))
+        # The old key controlled the per-tab toolbar. Use a fresh default so
+        # an old hidden-toolbar preference can't hide the newly shared bar.
+        self.toggleToolbarAction.setChecked(self.settings.load("showReferenceToolbarControls", True))
 
         tabPosSettingsMenu: QMenu = settingsMenu2.addMenu("Tabs Position")
         self.tabPosSettingGroup = QActionGroup(self)
@@ -182,9 +187,30 @@ class ReferenceTabsWidget(QWidget):
         tabsAutoHideAction.setChecked(self.settings.load("tabsHideSolo", True))
 
 
-        layout.setMenuBar(menubar)
-        # Don't overwrite Krita's application menubar on macOS.
-        menubar.setNativeMenuBar(False)
+        # Keep the controls in a fixed row. Using a plain widget instead of
+        # QToolBar prevents Qt from moving overflow actions into a hidden menu.
+        self.toolbar = QWidget(self)
+        self.toolbarLayout = QHBoxLayout(self.toolbar)
+        self.toolbarLayout.setContentsMargins(0, 0, 0, 0)
+        self.toolbarLayout.setSpacing(2)
+        self.imageToolbarActions = []
+        self.imageToolbarWidgets = []
+
+        menuActions = (
+            (fileMenu, "document-new", QStyle.StandardPixmap.SP_FileIcon, "File"),
+            (settingsMenu, "configure", QStyle.StandardPixmap.SP_FileDialogDetailedView, "Image settings"),
+            (settingsMenu2, "configure-toolbars", QStyle.StandardPixmap.SP_ComputerIcon, "UI settings"),
+        )
+        for menu, iconName, fallbackIcon, tooltip in menuActions:
+            menuAction = menu.menuAction()
+            menuAction.setIcon(self._icon(iconName, fallbackIcon))
+            menuButton = QToolButton(self.toolbar)
+            menuButton.setIcon(menuAction.icon())
+            menuButton.setToolTip(tooltip)
+            menuButton.setMenu(menu)
+            menuButton.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            menuButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            self.toolbarLayout.addWidget(menuButton)
 
         # Tab bar
         self.tabWidget = QTabWidget(self)
@@ -196,14 +222,171 @@ class ReferenceTabsWidget(QWidget):
         self.tabWidget.currentChanged.connect(self.checkCorrectFitSetting)
         self.tabWidget.currentChanged.connect(self.checkCorrectScaleSetting)
         self.tabWidget.currentChanged.connect(self._saveTabs)
+        self.tabWidget.currentChanged.connect(self.syncToolbarFromCurrentTab)
         self.tabWidget.setTabBarAutoHide(tabsAutoHideAction.isChecked())
+
+        self._createImageToolbar()
+        self.setToolbarVis(self.toggleToolbarAction.isChecked())
 
         self.changeIcons()
 
+        layout.addWidget(self.toolbar)
         layout.addWidget(self.tabWidget)
 
         self.filter: str = generateFiletypeFilter()
         self.restoreSavedTabs()
+
+    def _icon(self, kritaIconName: str, fallbackIcon: QStyle.StandardPixmap):
+        if Krita is not None:
+            try:
+                icon = Krita.instance().icon(kritaIconName)
+                if not icon.isNull():
+                    return icon
+            except (AttributeError, RuntimeError):
+                pass
+        return self.style().standardIcon(fallbackIcon)
+
+    def _addImageToolbarAction(self, iconName, fallbackIcon, tooltip, callback,
+                               checkable=False):
+        action = QAction(self)
+        action.setIcon(self._icon(iconName, fallbackIcon))
+        action.setToolTip(tooltip)
+        action.setCheckable(checkable)
+        action.triggered.connect(callback)
+        self.imageToolbarActions.append(action)
+        button = QToolButton(self.toolbar)
+        button.setDefaultAction(action)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.toolbarLayout.addWidget(button)
+        self.imageToolbarWidgets.append(button)
+        return action
+
+    def _addToolbarSeparator(self):
+        separator = QFrame(self.toolbar)
+        separator.setFrameShape(QFrame.Shape.VLine)
+        separator.setFrameShadow(QFrame.Shadow.Sunken)
+        self.toolbarLayout.addWidget(separator)
+        self.imageToolbarWidgets.append(separator)
+
+    def _createImageToolbar(self):
+        self._addToolbarSeparator()
+
+        self.deleteReferenceAction = self._addImageToolbarAction(
+            "edit-delete", QStyle.StandardPixmap.SP_TrashIcon,
+            "Delete reference", self.closeTab)
+
+        self.zoomOutAction = self._addImageToolbarAction(
+            "zoom-out", QStyle.StandardPixmap.SP_ArrowDown,
+            "Zoom out", lambda: self.zoomCurrentBy(1 / reference_view_module.WHEEL_ZOOM_FACTOR))
+        self.fitViewAction = self._addImageToolbarAction(
+            "zoom-fit", QStyle.StandardPixmap.SP_DialogApplyButton,
+            "Fit reference to view", self.fitCurrentReference)
+        self.zoomInAction = self._addImageToolbarAction(
+            "zoom-in", QStyle.StandardPixmap.SP_ArrowUp,
+            "Zoom in", lambda: self.zoomCurrentBy(reference_view_module.WHEEL_ZOOM_FACTOR))
+
+        self.colorSamplerAction = self._addImageToolbarAction(
+            "krita_tool_color_sampler", QStyle.StandardPixmap.SP_DialogYesButton,
+            "Sample color from image", self.setCurrentColorSampling, checkable=True)
+        self.hMirrorAction = self._addImageToolbarAction(
+            "transform_icons_mirror_x", QStyle.StandardPixmap.SP_ArrowBack,
+            "Horizontal mirroring", self.setCurrentHorizontalMirror, checkable=True)
+        self.vMirrorAction = self._addImageToolbarAction(
+            "transform_icons_mirror_y", QStyle.StandardPixmap.SP_ArrowUp,
+            "Vertical mirroring", self.setCurrentVerticalMirror, checkable=True)
+
+        self._addToolbarSeparator()
+        self.rotateLeftAction = self._addImageToolbarAction(
+            "object-rotate-left", QStyle.StandardPixmap.SP_ArrowBack,
+            "Rotate 15° left", lambda: self.rotateCurrentBy(-15))
+        self.resetRotationAction = self._addImageToolbarAction(
+            "transform-reset", QStyle.StandardPixmap.SP_BrowserReload,
+            "Reset rotation", lambda: self.setCurrentRotation(0))
+        self.rotateRightAction = self._addImageToolbarAction(
+            "object-rotate-right", QStyle.StandardPixmap.SP_ArrowForward,
+            "Rotate 15° right", lambda: self.rotateCurrentBy(15))
+
+        if reference_view_module.useAngleSelector:
+            self.rotationSelector = reference_view_module.AngleSelector()
+            self.rotationSelector.setFlipOptionsMode("ContextMenu")
+            self.rotationSelector.angleChanged.connect(self.setCurrentRotation)
+            rotationWidget = self.rotationSelector.widget()
+        else:
+            self.rotationSelector = QSpinBox(self.toolbar)
+            self.rotationSelector.setRange(0, 359)
+            self.rotationSelector.setSingleStep(15)
+            self.rotationSelector.setWrapping(True)
+            self.rotationSelector.setSuffix("°")
+            self.rotationSelector.setToolTip("Rotation")
+            self.rotationSelector.valueChanged.connect(self.setCurrentRotation)
+            rotationWidget = self.rotationSelector
+        self.toolbarLayout.addWidget(rotationWidget)
+        self.imageToolbarWidgets.append(rotationWidget)
+        self.syncToolbarFromCurrentTab()
+
+    def currentReference(self):
+        tab = self.tabWidget.currentWidget()
+        return tab if isinstance(tab, ReferenceViewWidget) else None
+
+    def syncToolbarFromCurrentTab(self, *_args):
+        tab = self.currentReference()
+        hasImage = tab is not None and not tab.imageItem.pixmap().isNull()
+        for action in self.imageToolbarActions:
+            action.setEnabled(hasImage)
+        if tab is None:
+            return
+
+        def setActionChecked(action, checked):
+            action.blockSignals(True)
+            action.setChecked(bool(checked))
+            action.blockSignals(False)
+
+        setActionChecked(self.colorSamplerAction, tab.colorSamplerButton.isChecked())
+        setActionChecked(self.hMirrorAction, tab.hMirrorButton.isChecked())
+        setActionChecked(self.vMirrorAction, tab.vMirrorButton.isChecked())
+        if reference_view_module.useAngleSelector:
+            targetAngle = tab.rotation() % 360
+            if abs(self.rotationSelector.angle() - targetAngle) > 0.001:
+                self.rotationSelector.setAngle(targetAngle)
+        else:
+            self.rotationSelector.blockSignals(True)
+            self.rotationSelector.setValue(int(tab.rotation()) % 360)
+            self.rotationSelector.blockSignals(False)
+
+    def zoomCurrentBy(self, factor):
+        tab = self.currentReference()
+        if tab is not None:
+            tab.setZoom(round(tab.zoomSpinBox.value() * factor))
+
+    def fitCurrentReference(self):
+        tab = self.currentReference()
+        if tab is not None:
+            tab.setFit(True)
+
+    def setCurrentColorSampling(self, enabled):
+        tab = self.currentReference()
+        if tab is not None:
+            tab.colorSamplerButton.setChecked(enabled)
+
+    def setCurrentHorizontalMirror(self, enabled):
+        tab = self.currentReference()
+        if tab is not None:
+            tab.hMirrorButton.setChecked(enabled)
+
+    def setCurrentVerticalMirror(self, enabled):
+        tab = self.currentReference()
+        if tab is not None:
+            tab.vMirrorButton.setChecked(enabled)
+
+    def setCurrentRotation(self, angle):
+        tab = self.currentReference()
+        if tab is not None:
+            tab.setRotation(angle % 360)
+
+    def rotateCurrentBy(self, angle):
+        tab = self.currentReference()
+        if tab is not None:
+            self.setCurrentRotation(tab.rotation() + angle)
 
     def _getReferenceStorePath(self) -> str:
         try:
@@ -420,8 +603,17 @@ class ReferenceTabsWidget(QWidget):
         for action in self.scaleSettingGroup.actions():
             if action.isChecked():
                 tab.setScaleSetting(action.data())
-        tab.setToolbarVis(self.toggleToolbarAction.isChecked())
+        tab.zoomSpinBox.valueChanged.connect(self.syncToolbarFromCurrentTab)
+        tab.fitButton.toggled.connect(self.syncToolbarFromCurrentTab)
+        tab.colorSamplerButton.toggled.connect(self.syncToolbarFromCurrentTab)
+        tab.hMirrorButton.toggled.connect(self.syncToolbarFromCurrentTab)
+        tab.vMirrorButton.toggled.connect(self.syncToolbarFromCurrentTab)
+        if reference_view_module.useAngleSelector:
+            tab.rotateSelector.angleChanged.connect(self.syncToolbarFromCurrentTab)
+        else:
+            tab.rotateSpinBox.valueChanged.connect(self.syncToolbarFromCurrentTab)
         self._saveTabs()
+        self.syncToolbarFromCurrentTab()
 
     def closeTab(self):
         idx: int = self.tabWidget.currentIndex()
@@ -467,11 +659,9 @@ class ReferenceTabsWidget(QWidget):
             tab.changeBGColor()
 
     def setToolbarVis(self, vis: bool):
-        self.settings.save("showToolbar", vis)
-        for tabIdx in range(0, self.tabWidget.count()):
-            tab: QWidget = self.tabWidget.widget(tabIdx)
-            if tab:
-                tab.setToolbarVis(vis)
+        self.settings.save("showReferenceToolbarControls", vis)
+        for widget in self.imageToolbarWidgets:
+            widget.setVisible(vis)
 
     def changeTabsPosition(self, action: QAction):
         self.tabsPosition = action.data()

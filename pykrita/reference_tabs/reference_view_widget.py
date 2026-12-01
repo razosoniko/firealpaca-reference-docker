@@ -4,7 +4,7 @@
 
 try:
     from PyQt6.QtCore import Qt, QPointF, QRectF
-    from PyQt6.QtGui import QImage, QPixmap, QPalette, QPainter
+    from PyQt6.QtGui import QImage, QPixmap, QPalette, QPainter, QCursor
     from PyQt6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout,
                                 QSpinBox, QToolButton, QPushButton,
                                 QColorDialog, QDialog,
@@ -18,7 +18,7 @@ try:
         from PyQt6.QtWidgets import QScrollBar
 except(ImportError):
     from PyQt5.QtCore import Qt, QPointF, QRectF
-    from PyQt5.QtGui import QImage, QPixmap, QPalette, QPainter
+    from PyQt5.QtGui import QImage, QPixmap, QPalette, QPainter, QCursor
     from PyQt5.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout,
                                 QSpinBox, QToolButton, QPushButton,
                                 QColorDialog, QDialog,
@@ -240,20 +240,15 @@ class ReferenceViewWidget(QWidget):
         toolLayout.addWidget(self.vMirrorButton)
         toolLayout.addWidget(self.rotateSelector.widget() if useAngleSelector else self.rotateSpinBox, stretch=0)
         toolLayout.addWidget(self.colorSamplerButton)
-        self.toolbar = QWidget()
+        self.toolbar = QWidget(self)
         self.toolbar.setLayout(toolLayout)
-        layout.addWidget(self.toolbar)
+        self.toolbar.hide()
 
         self.toggleButtonsEnabled(False)
 
     def setToolbarVis(self, vis: bool):
-        self.toolbar.setVisible(vis)
-        # Make sure fit-to-space modes adjust to the new size.
-        # Hack: For some reason hiding doesn't updating the view size, so we do it manually...
-        if not vis:
-            self.view.resize(self.view.width(), self.view.height() + self.toolbar.height())
-        if not self.fitSetting == FitSetting.FitFullsize:
-            self.enactFit()
+        # The shared toolbar is owned by ReferenceTabsWidget.
+        self.toolbar.hide()
 
     def zoomBy(self, deltaX: int, deltaY: int):
         currentZoom: int = self.zoomSpinBox.value()
@@ -536,7 +531,15 @@ class ReferenceViewWidget(QWidget):
         return rotatedRect
 
     def toggleSampleColor(self, value):
-        self.isSamplingColor: bool = value
+        self.isSamplingColor = bool(value)
+        if self.isSamplingColor:
+            cursorPixmap = self.colorSamplerButton.icon().pixmap(QSize(24, 24))
+            if cursorPixmap.isNull():
+                self.view.viewport().setCursor(QCursor(Qt.CursorShape.CrossCursor))
+            else:
+                self.view.viewport().setCursor(QCursor(cursorPixmap, 2, 21))
+        else:
+            self.view.viewport().unsetCursor()
 
     def getColorAt(self, pos: QPoint):
         return self.view.getColorAt(pos)
