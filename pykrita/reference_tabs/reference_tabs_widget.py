@@ -6,7 +6,8 @@ try:
     from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
     from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, qGray
     from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
-                                QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame)
+                                QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
+                                QLayout, QSizePolicy)
     # typedefs
     #from typing import TYPE_CHECKING
     if True:#TYPE_CHECKING or IS_KRITA: # why in Krita??
@@ -17,7 +18,8 @@ except(ImportError):
     from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
     from PyQt5.QtGui import QImage, QImageReader, qGray
     from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
-                                QAction, QActionGroup, QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame)
+                                QAction, QActionGroup, QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
+                                QLayout, QSizePolicy)
     # typedefs
     #from typing import TYPE_CHECKING
     if True:#TYPE_CHECKING or IS_KRITA: # why in Krita??
@@ -187,14 +189,18 @@ class ReferenceTabsWidget(QWidget):
         tabsAutoHideAction.setChecked(self.settings.load("tabsHideSolo", True))
 
 
-        # Keep the controls in a fixed row. Using a plain widget instead of
-        # QToolBar prevents Qt from moving overflow actions into a hidden menu.
+        # Keep the controls in a fixed row and manage overflow explicitly.
         self.toolbar = QWidget(self)
+        self.toolbar.setMinimumWidth(0)
+        self.toolbar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.toolbarLayout = QHBoxLayout(self.toolbar)
+        self.toolbarLayout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.toolbarLayout.setContentsMargins(0, 0, 0, 0)
         self.toolbarLayout.setSpacing(2)
         self.imageToolbarActions = []
         self.imageToolbarWidgets = []
+        self.toolbarOverflowItems = []
+        self.toolbarControlsVisible = True
 
         menuActions = (
             (fileMenu, "document-new", QStyle.StandardPixmap.SP_FileIcon, "File"),
@@ -250,6 +256,7 @@ class ReferenceTabsWidget(QWidget):
                                checkable=False):
         action = QAction(self)
         action.setIcon(self._icon(iconName, fallbackIcon))
+        action.setText(tooltip)
         action.setToolTip(tooltip)
         action.setCheckable(checkable)
         action.triggered.connect(callback)
@@ -259,6 +266,7 @@ class ReferenceTabsWidget(QWidget):
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.toolbarLayout.addWidget(button)
         self.imageToolbarWidgets.append(button)
+        self.toolbarOverflowItems.append((button, action))
         return action
 
     def _addToolbarSeparator(self):
@@ -267,6 +275,7 @@ class ReferenceTabsWidget(QWidget):
         separator.setFrameShadow(QFrame.Shadow.Sunken)
         self.toolbarLayout.addWidget(separator)
         self.imageToolbarWidgets.append(separator)
+        self.toolbarOverflowItems.append((separator, None))
 
     def _createImageToolbar(self):
         self._addToolbarSeparator()
@@ -322,7 +331,54 @@ class ReferenceTabsWidget(QWidget):
             rotationWidget = self.rotationSelector
         self.toolbarLayout.addWidget(rotationWidget)
         self.imageToolbarWidgets.append(rotationWidget)
+
+        self.toolbarOverflowMenu = QMenu(self)
+        self.toolbarOverflowButton = QToolButton(self.toolbar)
+        self.toolbarOverflowButton.setIcon(self._icon(
+            "go-next", QStyle.StandardPixmap.SP_ArrowRight))
+        self.toolbarOverflowButton.setToolTip("More controls")
+        self.toolbarOverflowButton.setMenu(self.toolbarOverflowMenu)
+        self.toolbarOverflowButton.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.toolbarOverflowButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.toolbarLayout.addWidget(self.toolbarOverflowButton)
+        self.toolbarOverflowButton.hide()
         self.syncToolbarFromCurrentTab()
+        self.updateToolbarOverflow()
+
+    def updateToolbarOverflow(self):
+        if not hasattr(self, "toolbarOverflowButton"):
+            return
+        if not self.toolbarControlsVisible:
+            self.toolbarOverflowButton.hide()
+            for action in self.toolbarOverflowMenu.actions():
+                self.toolbarOverflowMenu.removeAction(action)
+            return
+
+        # Start with controls inline, then move the trailing ones into the
+        # overflow menu until the toolbar fits its current width.
+        for widget, _action in self.toolbarOverflowItems:
+            widget.show()
+        self.toolbarOverflowButton.hide()
+        self.toolbarLayout.activate()
+
+        if self.toolbarLayout.sizeHint().width() > self.toolbar.width():
+            self.toolbarOverflowButton.show()
+            self.toolbarLayout.activate()
+            for widget, _action in reversed(self.toolbarOverflowItems):
+                if self.toolbarLayout.sizeHint().width() <= self.toolbar.width():
+                    break
+                widget.hide()
+                self.toolbarLayout.activate()
+
+        for action in self.toolbarOverflowMenu.actions():
+            self.toolbarOverflowMenu.removeAction(action)
+        hiddenActions = [
+            action for widget, action in self.toolbarOverflowItems
+            if action is not None and widget.isHidden()
+        ]
+        for action in hiddenActions:
+            self.toolbarOverflowMenu.addAction(action)
+        self.toolbarOverflowButton.setVisible(bool(hiddenActions))
 
     def currentReference(self):
         tab = self.tabWidget.currentWidget()
@@ -539,6 +595,7 @@ class ReferenceTabsWidget(QWidget):
             self.autoTabsPosition(event.oldSize())
 
         QWidget.resizeEvent(self, event)
+        self.updateToolbarOverflow()
 
 
     # Menu functions
@@ -660,8 +717,10 @@ class ReferenceTabsWidget(QWidget):
 
     def setToolbarVis(self, vis: bool):
         self.settings.save("showReferenceToolbarControls", vis)
+        self.toolbarControlsVisible = bool(vis)
         for widget in self.imageToolbarWidgets:
             widget.setVisible(vis)
+        self.updateToolbarOverflow()
 
     def changeTabsPosition(self, action: QAction):
         self.tabsPosition = action.data()
