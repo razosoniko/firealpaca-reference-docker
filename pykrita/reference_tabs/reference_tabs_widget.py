@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 try:
-    from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
+    from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, QSize, Qt
     from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, QIcon, qGray
     from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
                                 QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
@@ -15,7 +15,7 @@ try:
         from PyQt6.QtGui import QClipboard, QDragEnterEvent, QDropEvent, QResizeEvent
         from PyQt6.QtWidgets import QMenu
 except(ImportError):
-    from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
+    from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, QSize, Qt
     from PyQt5.QtGui import QImage, QImageReader, QIcon, qGray
     from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
                                 QAction, QActionGroup, QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
@@ -196,7 +196,17 @@ class ReferenceTabsWidget(QWidget):
         self.toolbarLayout = QHBoxLayout(self.toolbar)
         self.toolbarLayout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.toolbarLayout.setContentsMargins(0, 0, 0, 0)
-        self.toolbarLayout.setSpacing(2)
+        self.toolbarLayout.setSpacing(0)
+        self.toolbar.setStyleSheet(
+            "QToolButton#referenceToolbarButton {"
+            " background-color: transparent; border: 1px solid transparent;"
+            "}"
+            "QToolButton#referenceToolbarButton:hover,"
+            "QToolButton#referenceToolbarButton:pressed,"
+            "QToolButton#referenceToolbarButton:checked {"
+            " background-color: palette(button); border-color: palette(mid);"
+            "}"
+        )
         self.imageToolbarActions = []
         self.imageToolbarWidgets = []
         self.toolbarOverflowItems = []
@@ -213,6 +223,9 @@ class ReferenceTabsWidget(QWidget):
             menuAction = menu.menuAction()
             menuAction.setIcon(self._icon(iconName, fallbackIcon))
             menuButton = QToolButton(self.toolbar)
+            menuButton.setObjectName("referenceToolbarButton")
+            menuButton.setIconSize(QSize(18, 18))
+            menuButton.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             menuButton.setIcon(menuAction.icon())
             menuButton.setToolTip(tooltip)
             menuButton.setMenu(menu)
@@ -300,6 +313,9 @@ class ReferenceTabsWidget(QWidget):
         action.triggered.connect(callback)
         self.imageToolbarActions.append(action)
         button = QToolButton(self.toolbar)
+        button.setObjectName("referenceToolbarButton")
+        button.setIconSize(QSize(18, 18))
+        button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         button.setDefaultAction(action)
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.toolbarLayout.addWidget(button)
@@ -311,6 +327,7 @@ class ReferenceTabsWidget(QWidget):
         separator = QFrame(self.toolbar)
         separator.setFrameShape(QFrame.Shape.VLine)
         separator.setFrameShadow(QFrame.Shadow.Sunken)
+        separator.setFixedWidth(3)
         self.toolbarLayout.addWidget(separator)
         self.imageToolbarWidgets.append(separator)
         self.toolbarOverflowItems.append((separator, None))
@@ -376,6 +393,10 @@ class ReferenceTabsWidget(QWidget):
 
         self.toolbarOverflowMenu = QMenu(self)
         self.toolbarOverflowButton = QToolButton(self.toolbar)
+        self.toolbarOverflowButton.setObjectName("referenceToolbarButton")
+        self.toolbarOverflowButton.setIconSize(QSize(18, 18))
+        self.toolbarOverflowButton.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.toolbarOverflowButton.setIcon(self._icon(
             "arrow_drop_down", QStyle.StandardPixmap.SP_ArrowRight))
         self.toolbarButtonIconBindings.append((
@@ -386,6 +407,7 @@ class ReferenceTabsWidget(QWidget):
         self.toolbarOverflowButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.toolbarLayout.addWidget(self.toolbarOverflowButton)
         self.toolbarOverflowButton.hide()
+        self.toolbarLayout.addStretch(1)
         self.syncToolbarFromCurrentTab()
         self.updateToolbarOverflow()
 
