@@ -2,66 +2,72 @@
 <!DOCTYPE html>
 
 <html xmlns="http://www.w3.org/1999/xhtml">
-<head><title>Reference Tabs</title>
+<head>
+    <title>Reference Tabs</title>
+    <meta charset="utf-8" />
 </head>
 <body>
 <h2>Reference Tabs Docker</h2>
-Open reference images in docker tabs, with zooming, scrolling, mirroring, rotating, and color sampling.
-Supports drag and drop of multiple images.
-<h3>File Menu</h3>
-Open: Adds a tab and prompts to load an image.<br>
-Load: Prompts to load an image in the current tab.<br>
-Add Tab: Adds an empty tab.<br>
-Copy Image: Copies the image in the current tab to the clipboard.<br>
-Paste Image: Pastes an image from the clipboard in a new tab.<br>
-Save Image As...: Prompts to save the image in the current tab (useful for pasted images).<br>
-Close Tabs...:<br>
-- Close Current Tab: Closes the current tab.<br>
-- Close All Tabs: Closes all open tabs.<br>
-- Close Tabs to the Left: Closes all tabs to the left of the current tab.<br>
-- Close Tabs to the Right: Closes all tabs to the right of the current tab.<br>
+<p>Keep reference images in separate tabs inside a Krita docker. Each tab has its own zoom, rotation, mirroring, fit, scaling, and background color settings.</p>
 
-<h3>Image Settings Menu</h3>
-Contains per-image-tab settings.<br>
-Zoom Setting: Set the behavior of the "Fit to page" button to one of the following:<br>
-* Fit page (Default)<br>
-* Fit width<br>
-* Fit height<br>
-* Zoom 100%<br>
-Scaling Mode Setting: Whether the image should be smooth or sharp when zoomed in.<br>
-* Smooth scaling (Default)<br>
-* Sharp scaling<br>
-Change Background Color...: Set the view's background color, useful for images with transparency.<br>
+<h3>Opening and managing references</h3>
+<ul>
+    <li><strong>File → Open:</strong> Create a tab and choose an image.</li>
+    <li><strong>File → Load:</strong> Load an image into the current tab.</li>
+    <li><strong>File → Add Tab:</strong> Create an empty tab.</li>
+    <li><strong>File → Paste Image:</strong> Open clipboard image data in a new tab.</li>
+    <li><strong>File → Copy Image:</strong> Copy the current reference to the clipboard.</li>
+    <li><strong>File → Save Image As…:</strong> Save the current image, including pasted references.</li>
+    <li>Drag and drop image files onto the docker to open them.</li>
+    <li>Middle-click a tab to close it. Closing a tab also removes its saved session copy.</li>
+    <li><strong>Close Tabs…</strong> provides commands to close the current tab, all tabs, or tabs to either side.</li>
+</ul>
+<p>Open tabs are restored when Krita starts again. The plugin keeps session image copies in Krita's application data folder, so the original image files do not need to remain at their original paths.</p>
 
-<h3>UI Settings Menu</h3>
-Tabs Position: If auto, tab bar will be horizontal (top or bottom) if the widget is tall,
-and vertical (left or right) if the widget is wide.<br>
-* Auto Top or Left (Default)<br>
-* Auto Bottom or Left<br>
-* Auto Top or Right<br>
-* Auto Bottom or Right<br>
-* Top<br>
-* Left<br>
-* Bottom<br>
-* Right<br>
-Hide Tabs When Solo (Default: On): If enabled, tab bar will not be shown when there is only one tab.<br>
+<h3>Toolbar</h3>
+<p>The top toolbar uses custom 18 px icons. Its controls are arranged as follows:</p>
+<ol>
+    <li>File menu</li>
+    <li>Image Settings menu</li>
+    <li>UI Settings menu</li>
+    <li>Delete current reference</li>
+    <li>Zoom out, fit reference to view, and zoom in</li>
+    <li>Sample color from the reference</li>
+    <li>Mirror horizontally and vertically</li>
+    <li>Rotate 15° left, reset rotation, and rotate 15° right</li>
+    <li>Rotation dial</li>
+</ol>
+<p>When the docker is too narrow to show every image control, the controls that do not fit are available from the overflow arrow. The file and settings menus remain at the start of the toolbar.</p>
+<p>Toolbar icons have transparent backgrounds at rest and show a background on hover, press, or when a toggle is active. Light and dark icon variants are selected to match Krita's current palette.</p>
 
-<h3>Bottom toolbar</h3>
-Below the image is a toolbar. This contains:<br>
-* Zoom spinbox<br>
-* Fit to page button<br>
-* Vertical mirror button<br>
-* Horizontal mirror button<br>
-* Rotation spinbox<br>
-* Color sampler button: Click the button, then click on the image to sample while dragging. Release the mouse button to end sampling.
-It's not pixel-perfect.<br>
+<h3>Image Settings</h3>
+<p>These settings apply to the current reference tab and are saved between sessions.</p>
+<ul>
+    <li><strong>Zoom Setting:</strong> Choose how Fit Reference to View behaves: Fit Page, Fit Width, Fit Height, or Zoom 100%.</li>
+    <li><strong>Scaling Mode Setting:</strong> Choose Smooth Scaling or Sharp Scaling when zooming.</li>
+    <li><strong>Change Background Color…:</strong> Change the view background, useful for transparent images.</li>
+</ul>
 
-<h3>Key+mouse shortcuts</h3>
-Hold down the key combination, and click+drag the mouse.<br>
-Note: This feature is unpolished, especially Rotate mode.<br>
-* Pan mode: Space<br>
-* Zoom mode: Ctrl+Space<br>
-* Rotate mode: Shift+Space<br>
+<h3>UI Settings</h3>
+<ul>
+    <li><strong>Show Toolbar:</strong> Show or hide the image manipulation controls. The File, Image Settings, and UI Settings menus remain visible.</li>
+    <li><strong>Tabs Position:</strong> Place tabs at the top, bottom, left, or right, or choose an automatic position. In automatic mode, tabs are horizontal when the docker is tall and vertical when it is wide.</li>
+    <li><strong>Hide Tabs When Solo:</strong> Hide the tab bar when only one tab is open.</li>
+</ul>
+<p>UI preferences are saved between Krita sessions.</p>
+
+<h3>Mouse and keyboard controls</h3>
+<ul>
+    <li><strong>Mouse wheel:</strong> Zoom in or out around the pointer. Each tab keeps its zoom independently.</li>
+    <li><strong>Left-click and drag:</strong> Pan the reference.</li>
+    <li><strong>Sample Color:</strong> Activate the eyedropper button, then click or drag over the image. Release the mouse button to stop sampling. Sampling is not pixel-perfect.</li>
+    <li><strong>Space + drag:</strong> Pan mode.</li>
+    <li><strong>Ctrl + Space + drag:</strong> Zoom mode.</li>
+    <li><strong>Shift + Space + drag:</strong> Rotate mode.</li>
+</ul>
+
+<h3>Canvas mirror synchronization</h3>
+<p>Reference images follow Krita's Mirror View and Mirror View Around Canvas states. The docker checks Krita's current mirror state every 20 ms and applies it to all reference tabs.</p>
 
 </body>
 </html>
