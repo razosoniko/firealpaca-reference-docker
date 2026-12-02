@@ -24,3 +24,13 @@ See Krita's [Python plugin installation guide](https://docs.krita.org/en/user_ma
 3. Restart Krita, enable **Reference Tabs** under **Settings → Configure Krita → Python Plugin Manager**, then restart Krita again.
 
 The current version has been used with Krita 5.3.5 from Steam.
+
+## Origin, license, and acknowledgements
+
+Development of this fork was assisted by [OpenAI Codex](https://openai.com/codex/).
+
+This repository is a modified fork of [Reference Tabs Docker by Freya Lupen](https://invent.kde.org/freyalupen/reference-tabs-docker). The original copyright and SPDX license notices are retained in the source files. This fork is maintained by [@razosoniko](https://github.com/razosoniko), with modifications dating from November 2026 onward; see the [changelog](CHANGELOG.md) and Git history.
+
+The source is distributed under **GNU GPL-3.0-or-later**; see [COPYING](COPYING). If you redistribute a modified version, keep the original notices and GPL terms, identify your changes, and include the corresponding source.
+
+The toolbar's visual design combines the original Krita docker with inspiration from the reference docker in **FireAlpaca**. FireAlpaca is design inspiration, not the upstream source of this code, and this project is not affiliated with it.
