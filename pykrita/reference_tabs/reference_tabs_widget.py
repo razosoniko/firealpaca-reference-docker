@@ -4,9 +4,9 @@
 
 try:
     from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, QSize, Qt
-    from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, QIcon, qGray
+    from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, QColor, QIcon, qGray
     from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
-                                QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
+                                QFileDialog, QApplication, QToolButton, QAbstractSpinBox, QSpinBox, QStyle, QFrame,
                                 QLayout, QSizePolicy)
     # typedefs
     #from typing import TYPE_CHECKING
@@ -16,9 +16,9 @@ try:
         from PyQt6.QtWidgets import QMenu
 except(ImportError):
     from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, QSize, Qt
-    from PyQt5.QtGui import QImage, QImageReader, QIcon, qGray
+    from PyQt5.QtGui import QImage, QImageReader, QColor, QIcon, qGray
     from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
-                                QAction, QActionGroup, QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
+                                QAction, QActionGroup, QFileDialog, QApplication, QToolButton, QAbstractSpinBox, QSpinBox, QStyle, QFrame,
                                 QLayout, QSizePolicy)
     # typedefs
     #from typing import TYPE_CHECKING
@@ -179,7 +179,8 @@ class ReferenceTabsWidget(QWidget):
         tabPosRightAction.setCheckable(True)
         tabPosRightAction.setData(TabsPosition.Right)
         tabPosAutoTLAction.setChecked(True)
-        self.tabsPosition: int = self.settings.load("tabsPosition", TabsPosition.AutoTopOrLeft)
+        self.tabsPosition: TabsPosition = TabsPosition(
+            self.settings.load("tabsPosition", TabsPosition.AutoTopOrLeft))
         checkSettingAction(self.tabsPosition, self.tabPosSettingGroup)
         self.tabPosSettingGroup.triggered.connect(self.changeTabsPosition)
         tabPosSettingsMenu.addActions(self.tabPosSettingGroup.actions())
@@ -254,6 +255,7 @@ class ReferenceTabsWidget(QWidget):
 
         layout.addWidget(self.toolbar)
         layout.addWidget(self.tabWidget)
+        self.applyTabsPosition()
 
         self.filter: str = generateFiletypeFilter()
         self.restoreSavedTabs()
@@ -377,7 +379,10 @@ class ReferenceTabsWidget(QWidget):
             self.rotationSelector.setFlipOptionsMode("ContextMenu")
             self.rotationSelector.angleChanged.connect(self.setCurrentRotation)
             rotationWidget = self.rotationSelector.widget()
-            rotationWidget.setFixedWidth(110)
+            for spinBox in rotationWidget.findChildren(QAbstractSpinBox):
+                spinBox.hide()
+            rotationWidget.adjustSize()
+            rotationWidget.setFixedWidth(rotationWidget.sizeHint().width())
         else:
             self.rotationSelector = QSpinBox(self.toolbar)
             self.rotationSelector.setRange(0, 359)
@@ -544,6 +549,9 @@ class ReferenceTabsWidget(QWidget):
                 "image": getattr(tab, "_savedImageName", None),
                 "source": getattr(tab, "_sourcePath", ""),
                 "label": self.tabWidget.tabText(tabIdx),
+                "fitSetting": int(tab.fitSetting),
+                "scaleSetting": int(tab.scalingMode),
+                "backgroundColor": tab.view.viewport().palette().base().color().name(),
             })
         temporaryManifest = self._referenceManifest + ".tmp"
         try:
@@ -581,6 +589,14 @@ class ReferenceTabsWidget(QWidget):
                 self.addTab()
                 tabIdx = self.tabWidget.count() - 1
                 tab = self.tabWidget.widget(tabIdx)
+                try:
+                    tab.setFitSetting(FitSetting(savedTab.get("fitSetting", tab.fitSetting)))
+                    tab.setScaleSetting(ScaleSetting(savedTab.get("scaleSetting", tab.scalingMode)))
+                except (TypeError, ValueError):
+                    pass
+                backgroundColor = QColor(savedTab.get("backgroundColor", ""))
+                if backgroundColor.isValid():
+                    tab.setBackgroundColor(backgroundColor)
                 imageName = savedTab.get("image")
                 imagePath = os.path.join(self._referenceStore, imageName) if imageName else ""
                 if imageName and os.path.isfile(imagePath):
@@ -601,6 +617,8 @@ class ReferenceTabsWidget(QWidget):
         if self.tabWidget.count():
             activeTabIndex = max(0, min(self._savedActiveTabIndex, self.tabWidget.count() - 1))
             self.tabWidget.setCurrentIndex(activeTabIndex)
+        self.checkCorrectFitSetting()
+        self.checkCorrectScaleSetting()
         self._saveTabs()
 
     def changeEvent(self, event: QEvent):
@@ -725,13 +743,14 @@ class ReferenceTabsWidget(QWidget):
         tab = ReferenceViewWidget(self.tabWidget)
         tab._savedImageName = None
         tab._sourcePath = ""
+        tab.setFitSetting(FitSetting(self.settings.load(
+            "zoomSettingDefault", FitSetting.FitPage)))
+        tab.setScaleSetting(ScaleSetting(self.settings.load(
+            "scaleSettingDefault", ScaleSetting.ScaleSmooth)))
+        backgroundColor = QColor(self.settings.load("backgroundColorDefault", ""))
+        if backgroundColor.isValid():
+            tab.setBackgroundColor(backgroundColor)
         self.tabWidget.addTab(tab, "Empty")
-        for action in self.fitSettingGroup.actions():
-            if action.isChecked():
-                tab.setFitSetting(action.data())
-        for action in self.scaleSettingGroup.actions():
-            if action.isChecked():
-                tab.setScaleSetting(action.data())
         tab.zoomSpinBox.valueChanged.connect(self.syncToolbarFromCurrentTab)
         tab.fitButton.toggled.connect(self.syncToolbarFromCurrentTab)
         tab.colorSamplerButton.toggled.connect(self.syncToolbarFromCurrentTab)
@@ -786,6 +805,9 @@ class ReferenceTabsWidget(QWidget):
         tab: QWidget = self.tabWidget.currentWidget()
         if tab.__class__ is ReferenceViewWidget:
             tab.changeBGColor()
+            backgroundColor = tab.view.viewport().palette().base().color()
+            self.settings.save("backgroundColorDefault", backgroundColor.name())
+            self._saveTabs()
 
     def setToolbarVis(self, vis: bool):
         self.settings.save("showReferenceToolbarControls", vis)
@@ -795,14 +817,16 @@ class ReferenceTabsWidget(QWidget):
         self.updateToolbarOverflow()
 
     def changeTabsPosition(self, action: QAction):
-        self.tabsPosition = action.data()
+        self.tabsPosition = TabsPosition(int(action.data()))
 
+        self.applyTabsPosition()
+        self.settings.save("tabsPosition", int(self.tabsPosition))
+
+    def applyTabsPosition(self, oldWidgetSize=None):
         if TabsPosition.isAuto(self.tabsPosition):
-            self.autoTabsPosition()
+            self.autoTabsPosition(oldWidgetSize)
         else:
             self.tabWidget.setTabPosition(QTabWidget.TabPosition(self.tabsPosition))
-
-        self.settings.save("tabsPosition", int(self.tabsPosition))
 
     def autoTabsPosition(self, oldWidgetSize=None):
         isHorizontal = self.size().width() > self.size().height()
@@ -890,9 +914,12 @@ class ReferenceTabsWidget(QWidget):
         self.setTabLabels(self.tabWidget.currentIndex(), filePath)
 
     def changeFitSetting(self, action: QAction):
+        setting = FitSetting(action.data())
+        self.settings.save("zoomSettingDefault", int(setting))
         tab: QWidget = self.tabWidget.currentWidget()
         if tab.__class__ is ReferenceViewWidget:
-            tab.setFitSetting(action.data())
+            tab.setFitSetting(setting)
+            self._saveTabs()
 
     def checkCorrectFitSetting(self):
         tab: QWidget = self.tabWidget.currentWidget()
@@ -903,9 +930,12 @@ class ReferenceTabsWidget(QWidget):
                 action.setChecked(True)
 
     def changeScaleSetting(self, action):
+        setting = ScaleSetting(action.data())
+        self.settings.save("scaleSettingDefault", int(setting))
         tab: QWidget = self.tabWidget.currentWidget()
         if tab.__class__ is ReferenceViewWidget:
-            tab.setScaleSetting(action.data())
+            tab.setScaleSetting(setting)
+            self._saveTabs()
 
     def checkCorrectScaleSetting(self):
         tab: QWidget = self.tabWidget.currentWidget()

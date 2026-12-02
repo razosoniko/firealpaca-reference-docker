@@ -4,7 +4,7 @@
 
 try:
     from PyQt6.QtCore import Qt, QPointF, QRectF
-    from PyQt6.QtGui import QImage, QPixmap, QPalette, QPainter, QCursor
+    from PyQt6.QtGui import QImage, QPixmap, QPalette, QPainter, QCursor, QIcon
     from PyQt6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout,
                                 QSpinBox, QToolButton, QPushButton,
                                 QColorDialog, QDialog,
@@ -18,7 +18,7 @@ try:
         from PyQt6.QtWidgets import QScrollBar
 except(ImportError):
     from PyQt5.QtCore import Qt, QPointF, QRectF
-    from PyQt5.QtGui import QImage, QPixmap, QPalette, QPainter, QCursor
+    from PyQt5.QtGui import QImage, QPixmap, QPalette, QPainter, QCursor, QIcon
     from PyQt5.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout,
                                 QSpinBox, QToolButton, QPushButton,
                                 QColorDialog, QDialog,
@@ -32,6 +32,7 @@ except(ImportError):
         from PyQt5.QtWidgets import QScrollBar
 from math import radians, sin, cos
 from enum import IntEnum
+import os
  
 # Zoom percent constants
 MAX_ZOOM = 800
@@ -537,11 +538,12 @@ class ReferenceViewWidget(QWidget):
     def toggleSampleColor(self, value):
         self.isSamplingColor = bool(value)
         if self.isSamplingColor:
-            cursorPixmap = self.colorSamplerButton.icon().pixmap(QSize(24, 24))
+            cursorIconPath = os.path.join(os.path.dirname(__file__), "icons", "eye-dropper.svg")
+            cursorPixmap = QIcon(cursorIconPath).pixmap(QSize(24, 24))
             if cursorPixmap.isNull():
                 self.view.viewport().setCursor(QCursor(Qt.CursorShape.CrossCursor))
             else:
-                self.view.viewport().setCursor(QCursor(cursorPixmap, 2, 21))
+                self.view.viewport().setCursor(QCursor(cursorPixmap, 4, 21))
         else:
             self.view.viewport().unsetCursor()
 
