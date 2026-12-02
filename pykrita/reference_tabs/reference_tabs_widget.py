@@ -86,6 +86,7 @@ class ReferenceTabsWidget(QWidget):
         self.setAcceptDrops(True)
 
         layout = QVBoxLayout()
+        layout.setSpacing(0)
         self.setLayout(layout)
 
         # - File menu
