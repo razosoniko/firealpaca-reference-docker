@@ -316,11 +316,11 @@ class ReferenceTabsWidget(QWidget):
         self.toolbarOverflowItems.append((separator, None))
 
     def _createImageToolbar(self):
-        self._addToolbarSeparator()
-
         self.deleteReferenceAction = self._addImageToolbarAction(
             "delete", QStyle.StandardPixmap.SP_TrashIcon,
             "Delete reference", self.closeTab)
+
+        self._addToolbarSeparator()
 
         self.zoomOutAction = self._addImageToolbarAction(
             "zoom_out", QStyle.StandardPixmap.SP_ArrowDown,
@@ -332,9 +332,11 @@ class ReferenceTabsWidget(QWidget):
             "zoom_in", QStyle.StandardPixmap.SP_ArrowUp,
             "Zoom in", lambda: self.zoomCurrentBy(reference_view_module.WHEEL_ZOOM_FACTOR))
 
+        self._addToolbarSeparator()
         self.colorSamplerAction = self._addImageToolbarAction(
             "colorize", QStyle.StandardPixmap.SP_DialogYesButton,
             "Sample color from image", self.setCurrentColorSampling, checkable=True)
+        self._addToolbarSeparator()
         self.hMirrorAction = self._addImageToolbarAction(
             "flip", QStyle.StandardPixmap.SP_ArrowBack,
             "Horizontal mirroring", self.setCurrentHorizontalMirror, checkable=True)
