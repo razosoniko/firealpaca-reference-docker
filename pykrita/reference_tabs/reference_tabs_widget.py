@@ -4,7 +4,7 @@
 
 try:
     from PyQt6.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
-    from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, qGray
+    from PyQt6.QtGui import QImage, QImageReader, QAction, QActionGroup, QIcon, qGray
     from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
                                 QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
                                 QLayout, QSizePolicy)
@@ -16,7 +16,7 @@ try:
         from PyQt6.QtWidgets import QMenu
 except(ImportError):
     from PyQt5.QtCore import QFileInfo, QMimeDatabase, pyqtSignal, QEvent, QLibraryInfo, QUrl, QStandardPaths, Qt
-    from PyQt5.QtGui import QImage, QImageReader, qGray
+    from PyQt5.QtGui import QImage, QImageReader, QIcon, qGray
     from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTabWidget,
                                 QAction, QActionGroup, QFileDialog, QApplication, QToolButton, QSpinBox, QStyle, QFrame,
                                 QLayout, QSizePolicy)
@@ -201,11 +201,13 @@ class ReferenceTabsWidget(QWidget):
         self.imageToolbarWidgets = []
         self.toolbarOverflowItems = []
         self.toolbarControlsVisible = True
+        self.toolbarActionIconBindings = []
+        self.toolbarButtonIconBindings = []
 
         menuActions = (
-            (fileMenu, "document-new", QStyle.StandardPixmap.SP_FileIcon, "File"),
-            (settingsMenu, "configure", QStyle.StandardPixmap.SP_FileDialogDetailedView, "Image settings"),
-            (settingsMenu2, "configure-toolbars", QStyle.StandardPixmap.SP_ComputerIcon, "UI settings"),
+            (fileMenu, "draft", QStyle.StandardPixmap.SP_FileIcon, "File"),
+            (settingsMenu, "add_photo_alternate", QStyle.StandardPixmap.SP_FileDialogDetailedView, "Image settings"),
+            (settingsMenu2, "settings", QStyle.StandardPixmap.SP_ComputerIcon, "UI settings"),
         )
         for menu, iconName, fallbackIcon, tooltip in menuActions:
             menuAction = menu.menuAction()
@@ -217,6 +219,7 @@ class ReferenceTabsWidget(QWidget):
             menuButton.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             menuButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             self.toolbarLayout.addWidget(menuButton)
+            self.toolbarButtonIconBindings.append((menuButton, iconName, fallbackIcon))
 
         # Tab bar
         self.tabWidget = QTabWidget(self)
@@ -242,8 +245,42 @@ class ReferenceTabsWidget(QWidget):
         self.filter: str = generateFiletypeFilter()
         self.restoreSavedTabs()
 
-    def _icon(self, kritaIconName: str, fallbackIcon: QStyle.StandardPixmap):
-        if Krita is not None:
+    def _icon(self, iconName: str, fallbackIcon: QStyle.StandardPixmap):
+        iconsDirectory = os.path.join(os.path.dirname(__file__), "icons")
+        isDarkTheme = qGray(self.palette().window().color().rgb()) <= 127
+        colorCode = "cccccc" if isDarkTheme else "434343"
+        try:
+            iconFiles = sorted(
+                filename for filename in os.listdir(iconsDirectory)
+                if filename.lower().startswith(iconName.lower() + "_")
+                and filename.lower().endswith(".svg")
+                and f"_{colorCode}_" in filename.lower()
+            )
+            if iconFiles:
+                customIcon = QIcon(os.path.join(iconsDirectory, iconFiles[0]))
+                if not customIcon.isNull():
+                    return customIcon
+        except OSError:
+            pass
+
+        kritaIconNames = {
+            "draft": "document-new",
+            "add_photo_alternate": "configure",
+            "settings": "configure-toolbars",
+            "delete": "edit-delete",
+            "zoom_out": "zoom-out",
+            "crop_free": "zoom-fit",
+            "zoom_in": "zoom-in",
+            "colorize": "krita_tool_color_sampler",
+            "flip": "transform_icons_mirror_x",
+            "flip_vertical": "transform_icons_mirror_y",
+            "rotate_left": "object-rotate-left",
+            "crop_rotate": "transform-reset",
+            "rotate_right": "object-rotate-right",
+            "arrow_drop_down": "go-next",
+        }
+        kritaIconName = kritaIconNames.get(iconName)
+        if Krita is not None and kritaIconName:
             try:
                 icon = Krita.instance().icon(kritaIconName)
                 if not icon.isNull():
@@ -256,6 +293,7 @@ class ReferenceTabsWidget(QWidget):
                                checkable=False):
         action = QAction(self)
         action.setIcon(self._icon(iconName, fallbackIcon))
+        self.toolbarActionIconBindings.append((action, iconName, fallbackIcon))
         action.setText(tooltip)
         action.setToolTip(tooltip)
         action.setCheckable(checkable)
@@ -281,38 +319,38 @@ class ReferenceTabsWidget(QWidget):
         self._addToolbarSeparator()
 
         self.deleteReferenceAction = self._addImageToolbarAction(
-            "edit-delete", QStyle.StandardPixmap.SP_TrashIcon,
+            "delete", QStyle.StandardPixmap.SP_TrashIcon,
             "Delete reference", self.closeTab)
 
         self.zoomOutAction = self._addImageToolbarAction(
-            "zoom-out", QStyle.StandardPixmap.SP_ArrowDown,
+            "zoom_out", QStyle.StandardPixmap.SP_ArrowDown,
             "Zoom out", lambda: self.zoomCurrentBy(1 / reference_view_module.WHEEL_ZOOM_FACTOR))
         self.fitViewAction = self._addImageToolbarAction(
-            "zoom-fit", QStyle.StandardPixmap.SP_DialogApplyButton,
+            "crop_free", QStyle.StandardPixmap.SP_DialogApplyButton,
             "Fit reference to view", self.fitCurrentReference)
         self.zoomInAction = self._addImageToolbarAction(
-            "zoom-in", QStyle.StandardPixmap.SP_ArrowUp,
+            "zoom_in", QStyle.StandardPixmap.SP_ArrowUp,
             "Zoom in", lambda: self.zoomCurrentBy(reference_view_module.WHEEL_ZOOM_FACTOR))
 
         self.colorSamplerAction = self._addImageToolbarAction(
-            "krita_tool_color_sampler", QStyle.StandardPixmap.SP_DialogYesButton,
+            "colorize", QStyle.StandardPixmap.SP_DialogYesButton,
             "Sample color from image", self.setCurrentColorSampling, checkable=True)
         self.hMirrorAction = self._addImageToolbarAction(
-            "transform_icons_mirror_x", QStyle.StandardPixmap.SP_ArrowBack,
+            "flip", QStyle.StandardPixmap.SP_ArrowBack,
             "Horizontal mirroring", self.setCurrentHorizontalMirror, checkable=True)
         self.vMirrorAction = self._addImageToolbarAction(
-            "transform_icons_mirror_y", QStyle.StandardPixmap.SP_ArrowUp,
+            "flip_vertical", QStyle.StandardPixmap.SP_ArrowUp,
             "Vertical mirroring", self.setCurrentVerticalMirror, checkable=True)
 
         self._addToolbarSeparator()
         self.rotateLeftAction = self._addImageToolbarAction(
-            "object-rotate-left", QStyle.StandardPixmap.SP_ArrowBack,
+            "rotate_left", QStyle.StandardPixmap.SP_ArrowBack,
             "Rotate 15° left", lambda: self.rotateCurrentBy(-15))
         self.resetRotationAction = self._addImageToolbarAction(
-            "transform-reset", QStyle.StandardPixmap.SP_BrowserReload,
+            "crop_rotate", QStyle.StandardPixmap.SP_BrowserReload,
             "Reset rotation", lambda: self.setCurrentRotation(0))
         self.rotateRightAction = self._addImageToolbarAction(
-            "object-rotate-right", QStyle.StandardPixmap.SP_ArrowForward,
+            "rotate_right", QStyle.StandardPixmap.SP_ArrowForward,
             "Rotate 15° right", lambda: self.rotateCurrentBy(15))
 
         if reference_view_module.useAngleSelector:
@@ -337,7 +375,9 @@ class ReferenceTabsWidget(QWidget):
         self.toolbarOverflowMenu = QMenu(self)
         self.toolbarOverflowButton = QToolButton(self.toolbar)
         self.toolbarOverflowButton.setIcon(self._icon(
-            "go-next", QStyle.StandardPixmap.SP_ArrowRight))
+            "arrow_drop_down", QStyle.StandardPixmap.SP_ArrowRight))
+        self.toolbarButtonIconBindings.append((
+            self.toolbarOverflowButton, "arrow_drop_down", QStyle.StandardPixmap.SP_ArrowRight))
         self.toolbarOverflowButton.setToolTip("More controls")
         self.toolbarOverflowButton.setMenu(self.toolbarOverflowMenu)
         self.toolbarOverflowButton.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -562,6 +602,11 @@ class ReferenceTabsWidget(QWidget):
                 tab.setCanvasMirror(mirrorX, mirrorY)
 
     def changeIcons(self):
+        for action, iconName, fallbackIcon in self.toolbarActionIconBindings:
+            action.setIcon(self._icon(iconName, fallbackIcon))
+        for button, iconName, fallbackIcon in self.toolbarButtonIconBindings:
+            button.setIcon(self._icon(iconName, fallbackIcon))
+
         # If Krita, use Krita's plain close-tab icon
         # instead of Fusion's stylized X on Qt5, or red close button on Qt6.
         try:
